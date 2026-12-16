@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% set page_label = "Dashboard" %}
+{% block content %}
+{% set st = (state if state is defined and state else {}) %}
+{% set lbal = ledger.get('balance') if ledger is defined and ledger else none %}
+{% set lrecs = ledger.get('records') if ledger is defined and ledger else none %}
+{% set transfer_count = lrecs|length if online and lrecs is not none else none %}
+<div class="page-inner" data-live-poll>
+  <div class="page-head">
+    <h1>Dashboard</h1>
+    <div class="page-head-right">
+      <span class="live-indicator is-live" data-live-indicator>
+        <span class="live-dot" aria-hidden="true"></span><span data-live-label>Live</span>
+      </span>
+      <span class="last-updated" data-last-updated>Last updated —</span>
+      <button class="btn btn-ghost btn-sm" type="button" data-refresh>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 11a8 8 0 10-2.3 5.7" />
+          <path d="M20 5v6h-6" />
+        </svg>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  {% if last_error %}
+  <div class="alert alert-error" role="alert">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5.5M12 16.5h.01" />
+    </svg>
+    <span>{{ last_error }}</span>
+  </div>
+  {% endif %}
+
+  <p class="page-lede">Live state from 127.0.0.1:8000 — refreshed every 5 s.</p>
+
+  <section class="tiles" aria-label="System status">
+    <div class="tile">
+      <span class="tile-label">API</span>
+      <span class="tile-value"><span class="state {{ 'is-ok' if online else 'is-off' }}" data-status-api><span
+            data-status-api-text>{{ 'Running' if online else 'Offline' }}</span></span></span>
+      <span class="tile-cap">local API</span>
+    </div>
+    <div class="tile">
+      <span class="tile-label">Session</span>
+      <span class="tile-value mono" data-status-session {% if st.connected and st.session_id
+        %}title="{{ st.session_id }}" {% endif %}>{{ (st.session_id[:10] ~ '…') if st.connected and st.session_id else
+        'none' }}</span>
+      <span class="tile-cap">AES-256-GCM</span>
+    </div>
+    <div class="tile">
+      <span class="tile-label">Identity</span>
+      <span class="tile-value"><span
+          class="state {{ 'is-off' if not online else 'is-ok' if st.pin_verified else 'is-warn' if st.connected else 'is-off' }}"
+          data-status-identity>{% if not online %}API offline{% elif st.pin_verified %}Verified{% else %}Not verified{%
+          endif %}</span></span>
+      <span class="tile-cap">SHA-256 pin</span>
+    </div>
+    <div class="tile">
+      <span class="tile-label">Ledger</span>
+      <span class="tile-value mono" data-ledger-balance>{% if online and lbal is not none %}${{ lbal }}{% else %}—{%
+        endif %}</span>
+      <span class="tile-cap">in-memory{% if transfer_count is not none %} · <span data-ledger-count>{{ transfer_count
+          }}</span> transfer{{ 's' if transfer_count != 1 else '' }}{% else %}<span data-ledger-count hidden>—</span>{%
+        endif %}</span>
+    </div>
+  </section>
+
+  <div class="dash-grid">
+    <div class="dash-col">
+      <div class="section-head">
+        <h2>Recent events</h2>
+        <a class="subtle-link" href="/security">Full log</a>
+      </div>
+      <section class="events-surface" aria-label="Recent security events">
+        <div class="table-wrap" data-events-table {% if not events %}hidden{% endif %}>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Event</th>
+                <th scope="col">Detail</th>
+                <th scope="col" class="col-result">Result</th>
+              </tr>
+            </thead>
+            <tbody data-events-body>
+              {% for event in events %}
+              <tr>
+                <td class="mono-cell" data-ts="{{ event.time }}" title="{{ event.time }}">{{ event.time|int }}</td>
+                <td class="event-cell">{{ event.event_type.replace('_', ' ')|title }}</td>
+                <td class="detail-cell" title="{{ event.detail }}">{{ event.detail }}</td>
+                <td class="col-result">
+                  {% if event.status == 'OK' %}
+                  <span class="badge badge-accepted">ACCEPTED</span>
+                  {% else %}
+                  <span class="badge badge-rejected">REJECTED</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="events-empty" data-events-empty {% if events %}hidden{% endif %}>No events yet. <a
+            href="/messages">Send a request</a> to populate this list.</p>
+      </section>
+      <p class="data-note">Recorded by the API. ACCEPTED = tag, timestamp and replay checks passed.</p>
+
+      <section class="panel" aria-labelledby="ledger-history-title">
+        <div class="panel-head">
+          <h2 id="ledger-history-title">Transfer records</h2>
+          <span class="data-note">Live API ledger</span>
+        </div>
+        <div class="table-wrap" data-ledger-table {% if not lrecs %}hidden{% endif %}>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Recipient</th>
+                <th scope="col" class="col-result">Amount</th>
+              </tr>
+            </thead>
+            <tbody data-ledger-body>
+              {% for record in lrecs or [] %}
+              <tr>
+                <td class="mono-cell">
+                  <time data-ledger-time datetime="{{ record.created_at }}">{{ record.created_at }}</time>
+                </td>
+                <td class="event-cell">{{ record.to }}</td>
+                <td class="col-result mono-cell">${{ record.amount }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="events-empty" data-ledger-empty {% if lrecs %}hidden{% endif %}>
+          No transfers recorded yet.
+        </p>
+      </section>
+    </div>
+
+    <div class="dash-col">
+      <section class="panel session-panel" aria-labelledby="session-title">
+        <div class="panel-head">
+          <h2 id="session-title">Session</h2>
+        </div>
+        {% if st.connected %}
+        <dl class="def-list">
+          <div class="def-row">
+            <dt>Cipher</dt>
+            <dd class="mono">AES-256-GCM</dd>
+          </div>
+          <div class="def-row">
+            <dt>Key exchange</dt>
+            <dd class="mono">RSA-OAEP · SHA-256</dd>
+          </div>
+          <div class="def-row">
+            <div class="def-row">
+              <dt>Replay window</dt>
+              <dd class="mono">
+                {% if replay_window %}
+                {{ replay_window.max_age }} s past · +{{ replay_window.max_future }} s future
+                {% else %}
+                —
+                {% endif %}
+              </dd>
+            </div>
+          <div class="def-row">
+            <dt>Session ID</dt>
+            <dd class="def-id">
+              <code class="mono def-id-value" data-session-value data-full-value="{{ st.session_id }}"
+                title="{{ st.session_id }}">{{ st.session_id[:10] }}…</code>
+              <button class="btn btn-ghost btn-xs" type="button" data-copy-session>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2" />
+                  <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+                </svg>
+                <span data-copy-session-label>Copy</span>
+              </button>
+            </dd>
+          </div>
+        </dl>
+        <div class="panel-actions">
+          <a class="btn btn-primary btn-sm" href="/messages">Open Request Builder</a>
+          <button class="btn btn-ghost btn-sm" type="button" data-disconnect>Disconnect</button>
+        </div>
+        {% else %}
+        <p class="panel-copy">No session. Connect to negotiate a key.</p>
+        <div class="panel-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-connect>Connect</button>
+          <a class="btn btn-ghost btn-sm" href="/messages">Open Request Builder</a>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

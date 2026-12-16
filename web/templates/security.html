@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% set page_label = "Security" %}
+{% block content %}
+{% set st = (state if state is defined and state else {}) %}
+{% set event_list = events|default([]) %}
+{% set accepted_count = event_list|selectattr('status', 'equalto', 'OK')|list|length %}
+{% set rejected_count = event_list|selectattr('status', 'equalto', 'REJECTED')|list|length %}
+<div class="page-inner">
+  <div class="page-head">
+    <h1>Security</h1>
+    <div class="page-head-right">
+      <span class="local-note mono">Local · 127.0.0.1</span>
+      <button class="btn btn-ghost btn-sm" type="button" data-refresh-events>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <section class="trust-strip" aria-label="Session trust state">
+    <div class="trust-half">
+      <span class="trust-label">Encrypted session</span>
+      <span class="trust-value"><span class="state {{ 'is-off' if not online else 'is-ok' if st.connected else 'is-off' }}">{% if not online %}API offline{% elif st.connected %}Active{% else %}Inactive{% endif %}</span></span>
+      <span class="trust-note">
+        {% if not online %}API unreachable
+        {% elif st.connected %}AES-256-GCM active
+        {% else %}No encrypted channel{% endif %}
+      </span>
+    </div>
+    <div class="trust-half">
+      <span class="trust-label">Server identity</span>
+      <span class="trust-value"><span class="state {{ 'is-off' if not online else 'is-ok' if st.pin_verified else 'is-warn' if st.connected else 'is-off' }}">{% if not online %}API offline{% elif st.pin_verified %}Verified{% elif st.connected %}Not verified{% else %}No session{% endif %}</span></span>
+      <span class="trust-note">
+        {% if not online %}Cannot check identity
+        {% elif st.pin_verified %}Fingerprint matched
+        {% elif st.connected %}Key unverified
+        {% else %}Compare a trusted fingerprint{% endif %}
+      </span>
+    </div>
+  </section>
+
+  <div class="security-grid">
+    <section class="panel key-panel" aria-labelledby="key-title">
+      <div class="panel-head">
+        <h2 id="key-title">Server key</h2>
+      </div>
+
+      <span class="field-label">Served fingerprint</span>
+      {% if fingerprint %}
+      <div class="fp-row">
+        <code class="fp-block mono" data-fingerprint-value title="{{ fingerprint }}">{{ fingerprint }}</code>
+        <button class="btn btn-ghost btn-sm" type="button" data-copy-fingerprint>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+          <span data-copy-label>Copy</span>
+        </button>
+      </div>
+      {% else %}
+      <p class="empty-inline">{{ key_error or 'Start the API server to retrieve its key.' }}</p>
+      {% endif %}
+
+      <div class="pin-form">
+        <label class="field-label" for="pin-input">Trusted fingerprint</label>
+        <textarea id="pin-input" class="text-input mono" name="fingerprint" rows="2" wrap="soft" autocomplete="off" spellcheck="false" placeholder="64 hex characters" aria-describedby="pin-help"></textarea>
+        <p class="field-help" id="pin-help">Paste a fingerprint from a separate trusted channel. Comparing the value above only proves they match, not identity.</p>
+        <p class="field-error" data-pin-error role="alert" hidden></p>
+        <button class="btn btn-primary btn-sm" type="button" data-connect-with-pin>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l7 2.8v5.3c0 4.3-2.9 7.3-7 9.6-4.1-2.3-7-5.3-7-9.6V6.3l7-2.8z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg>
+          Verify &amp; connect
+        </button>
+      </div>
+
+      {% if st.pin_verified and session_fingerprint %}
+      <div class="callout is-ok" role="status">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l7 2.8v5.3c0 4.3-2.9 7.3-7 9.6-4.1-2.3-7-5.3-7-9.6V6.3l7-2.8z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg>
+        <div>
+          <b>Verified — key fingerprint in use by this session</b>
+          <div class="fp-row"><code class="fp-block mono" data-session-fingerprint title="{{ session_fingerprint }}">{{ session_fingerprint }}</code></div>
+        </div>
+      </div>
+      {% elif st.connected and session_fingerprint %}
+      <div class="callout is-warn" role="status">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l9 16H3l9-16z"/><path d="M12 10v4M12 16.6h.01"/></svg>
+        <div>
+          <b>This session is encrypted, but the server identity is unverified.</b>
+          <div class="fp-row"><code class="fp-block mono" data-session-fingerprint title="{{ session_fingerprint }}">{{ session_fingerprint }}</code></div>
+        </div>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="panel protection-panel" aria-labelledby="controls-title">
+      <div class="panel-head">
+        <h2 id="controls-title">Protection</h2>
+      </div>
+      <table class="mini-table">
+        <thead>
+          <tr>
+            <th scope="col">Mechanism</th>
+            <th scope="col">Detail</th>
+            <th scope="col" class="col-state">State</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mech-cell">AES-256-GCM</td>
+            <td class="muted-cell">Confidentiality + integrity</td>
+            <td class="col-state">
+              {% if not online %}<span class="state is-off" data-prot-state="aes">API offline</span>
+              {% elif st.connected %}<span class="state is-ok" data-prot-state="aes">Active</span>
+              {% else %}<span class="state is-off" data-prot-state="aes">On connect</span>{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td class="mech-cell">RSA-OAEP · SHA-256</td>
+            <td class="muted-cell">Session-key transport</td>
+            <td class="col-state">
+              {% if not online %}<span class="state is-off" data-prot-state="rsa">API offline</span>
+              {% elif st.connected %}<span class="state is-ok" data-prot-state="rsa">Complete</span>
+              {% else %}<span class="state is-off" data-prot-state="rsa">On connect</span>{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td class="mech-cell">SHA-256 pinning</td>
+            <td class="muted-cell">Server identity</td>
+            <td class="col-state">
+              {% if not online %}<span class="state is-off" data-prot-state="pin">API offline</span>
+              {% elif st.pin_verified %}<span class="state is-ok" data-prot-state="pin">Verified</span>
+              {% elif st.connected %}<span class="state is-warn" data-prot-state="pin">Not verified</span>
+              {% else %}<span class="state is-off" data-prot-state="pin">Available</span>{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td class="mech-cell">Timestamp + request ID</td>
+            <td class="muted-cell">Replay defence</td>
+            <td class="col-state">
+              {% if online %}<span class="state is-ok" data-prot-state="replay">Enforced</span>
+              {% else %}<span class="state is-off" data-prot-state="replay">API offline</span>{% endif %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <details class="how">
+    <summary>How each protection works</summary>
+    <dl class="how-list">
+      <div><dt>AES-256-GCM</dt><dd>Encrypts the body; a 128-bit tag detects tampering.</dd></div>
+      <div><dt>RSA-OAEP · SHA-256</dt><dd>Wraps only the 32-byte session key during handshake.</dd></div>
+      <div><dt>SHA-256 pinning</dt><dd>Hashes the server key and compares it to your trusted value.</dd></div>
+      <div><dt>Timestamp + request ID</dt><dd>Rejects stale timestamps and reused request IDs.</dd></div>
+    </dl>
+  </details>
+
+  <div class="log-head">
+    <h2>Event log</h2>
+    <div class="segmented" role="group" aria-label="Filter events">
+      <button class="seg is-active" type="button" data-filter="all" aria-pressed="true">All <span class="seg-count">{{ event_list|length }}</span></button>
+      <button class="seg" type="button" data-filter="accepted" aria-pressed="false">Accepted <span class="seg-count">{{ accepted_count }}</span></button>
+      <button class="seg" type="button" data-filter="rejected" aria-pressed="false">Rejected <span class="seg-count">{{ rejected_count }}</span></button>
+    </div>
+  </div>
+
+  <section class="eventlog-surface" aria-label="Security event log">
+    <div class="table-wrap" data-log-wrap {% if not event_list %}hidden{% endif %}>
+      <table class="data-table" data-log-table>
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">Event</th>
+            <th scope="col">Request ID</th>
+            <th scope="col">Detail</th>
+            <th scope="col" class="col-result">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for event in event_list %}
+          <tr data-result="{{ 'accepted' if event.status == 'OK' else 'rejected' }}">
+            <td class="mono-cell" data-ts="{{ event.time }}" title="{{ event.time }}">{{ event.time|int }}</td>
+            <td class="event-cell">{{ event.event_type.replace('_', ' ')|title }}</td>
+            <td class="mono-cell" title="{{ event.request_id }}">{{ event.request_id[:12] ~ '…' if event.request_id else '—' }}</td>
+            <td class="detail-cell" title="{{ event.detail }}">{{ event.detail }}</td>
+            <td class="col-result">
+              {% if event.status == 'OK' %}
+              <span class="badge badge-accepted">ACCEPTED</span>
+              {% else %}
+              <span class="badge badge-rejected">REJECTED</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="filter-empty" data-filter-empty hidden>No events match this filter.</p>
+    <p class="log-empty" data-log-empty {% if event_list %}hidden{% endif %}>No events yet.</p>
+  </section>
+
+  <p class="security-disclaimer">Demo only — in-memory state, key file unencrypted on disk, unauthenticated /events and /debug/reset, 30-min sessions. Does not replace HTTPS.</p>
+</div>
+{% endblock %}

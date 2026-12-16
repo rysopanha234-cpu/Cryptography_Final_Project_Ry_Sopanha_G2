@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% set page_label = "Request Builder" %}
+{% block content %}
+{% set st = (state if state is defined and state else {}) %}
+{% set m = last_meta if (st.connected and last_meta) else none %}
+{%- macro v(meta, key, suffix='') -%}
+{%- if meta and meta[key] is defined and meta[key] is not none -%}{{ meta[key] }}{{ suffix }}{%- else -%}—{%- endif -%}
+{%- endmacro -%}
+<div class="page-inner">
+  <div class="page-head">
+    <h1>Request Builder</h1>
+    <div class="page-head-right">
+      <span class="kbd-hint mono">Ctrl/&#8984; + Enter to send</span>
+    </div>
+  </div>
+
+  {% if not st.connected %}
+  <div class="alert alert-info" role="status">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6h.01"/></svg>
+    <div class="alert-body">
+      <b>No secure session</b>
+      <span>Connect first.</span>
+    </div>
+    <button class="btn btn-primary btn-sm" type="button" data-connect>Connect</button>
+  </div>
+  {% endif %}
+
+  {% if last_error %}
+  <div class="alert alert-error" role="alert">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>
+    <div class="alert-body">
+      <b>Last request failed</b>
+      <span>{{ last_error }}</span>
+    </div>
+  </div>
+  {% endif %}
+
+  <section class="request-bar" aria-label="Request target">
+    <span class="method-tag mono">POST</span>
+    <code class="request-path mono">/secure</code>
+    <div class="request-bar-right">
+      <button class="btn btn-primary btn-sm send-btn" type="button" data-send {% if not st.connected %}disabled aria-disabled="true"{% endif %}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10.5 13.5"/><path d="M21 3l-6.6 18-3.9-7.5L3 9.6 21 3z"/></svg>
+        <span data-send-label>Send</span>
+      </button>
+    </div>
+  </section>
+
+  <section class="pipeline" aria-label="Request pipeline">
+    <div class="stage{{ ' is-done' if m else '' }}" data-stage="wrap">
+      <span class="stage-num">1</span>
+      <span class="stage-title">RSA-OAEP</span>
+      <span class="stage-val">wraps key</span>
+    </div>
+    <div class="stage{{ ' is-done' if m else '' }}" data-stage="encrypt">
+      <span class="stage-num">2</span>
+      <span class="stage-title">AES-GCM</span>
+      <span class="stage-val">{% if m and m.nonce_bytes is not none %}{{ m.nonce_bytes }} B nonce{% else %}—{% endif %}</span>
+    </div>
+    <div class="stage{{ ' is-done' if m else '' }}" data-stage="verify">
+      <span class="stage-num">3</span>
+      <span class="stage-title">Server check</span>
+      <span class="stage-val">{% if m %}tag ✓{% else %}—{% endif %}</span>
+    </div>
+    <div class="stage{{ ' is-done' if m else '' }}" data-stage="plain">
+      <span class="stage-num">4</span>
+      <span class="stage-title">Decrypt</span>
+      <span class="stage-val">{% if m and m.http_status is not none %}{{ m.http_status }} OK{% else %}—{% endif %}</span>
+    </div>
+  </section>
+
+  <section class="workspace" aria-label="Request workspace">
+    <aside class="history-rail" aria-label="Request history">
+      <p class="eyebrow">History</p>
+      <div class="history-list" data-history-list></div>
+    </aside>
+
+    <div class="editor-col">
+      <div class="col-toolbar">
+        <div class="tabs" role="tablist" aria-label="Request body">
+          <span class="tab is-active" role="tab" aria-selected="true" id="body-title">Body</span>
+        </div>
+        <div class="toolbar-right">
+          <button class="btn btn-ghost btn-xs" type="button" data-format>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4c-2 0-2 3-2 4s0 4-2 4c2 0 2 3 2 4s0 4 2 4"/><path d="M15 4c2 0 2 3 2 4s0 4 2 4c-2 0-2 3-2 4s0 4-2 4"/></svg>
+            Format
+          </button>
+          <button class="btn btn-ghost btn-xs" type="button" data-example>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
+            Example
+          </button>
+        </div>
+      </div>
+      <div class="editor-body">
+        <div class="gutter" aria-hidden="true"></div>
+        <label class="sr-only" for="message">JSON request body</label>
+        <textarea id="message" class="code-input" spellcheck="false" aria-label="JSON request body" aria-describedby="body-hint">{
+  "action": "transfer",
+  "to": "Dara",
+  "amount": 100
+}</textarea>
+      </div>
+      <p class="field-error" data-validation role="alert" hidden></p>
+      <div class="editor-meta">
+        <span class="count mono" data-count></span>
+        <span class="editor-hint" id="body-hint" title="Simulated transfer — updates the demo ledger only; no real money moves.">No real money moves.</span>
+      </div>
+    </div>
+
+    <div class="response-col" data-response-panel>
+      <div class="col-toolbar response-toolbar">
+        <div class="tabs" role="tablist" aria-label="Response view">
+          <button class="tab is-active" type="button" role="tab" id="resp-tab-body" data-resp-tab="body" aria-selected="true" aria-controls="resp-pane-body">Body</button>
+          <button class="tab" type="button" role="tab" id="resp-tab-enc" data-resp-tab="enc" aria-selected="false" aria-controls="resp-pane-enc">Encryption</button>
+        </div>
+        <span class="resp-badge {{ 'is-error' if last_error else 'is-ok' if last_reply else 'is-idle' }}" data-response-status aria-live="polite">{{ 'Error' if last_error else '200 OK' if last_reply else 'No response' }}</span>
+      </div>
+      <div class="response-meta-row">
+        <span class="response-meta mono" data-response-meta hidden></span>
+        <button class="btn btn-ghost btn-xs" type="button" data-copy-response>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+          <span data-copy-response-label>Copy</span>
+        </button>
+      </div>
+      <div class="resp-pane" data-resp-pane="body" id="resp-pane-body" role="tabpanel" aria-labelledby="resp-tab-body">
+        <div class="response-scroll" data-response aria-live="polite" aria-atomic="true">
+          {% if last_reply %}
+          <pre class="response-text">{{ last_reply }}</pre>
+          {% elif last_error %}
+          <div class="response-error" role="alert">
+            <span class="response-error-title">Request failed</span>
+            <span class="response-error-text mono">{{ last_error }}</span>
+            <span class="response-error-hint">Check that the API server is running and a session is connected.</span>
+          </div>
+          {% else %}
+          <p class="response-empty">No response yet</p>
+          {% endif %}
+        </div>
+      </div>
+      <div class="resp-pane" data-resp-pane="enc" id="resp-pane-enc" role="tabpanel" aria-labelledby="resp-tab-enc" hidden>
+        <div class="enc-scroll">
+          <p class="enc-title eyebrow">Envelope values (last send)</p>
+          <p class="enc-lead">Readable on the wire: everything except the message body.</p>
+          <table class="kv">
+            <tbody>
+              <tr><th scope="row">Status</th><td class="mono" data-enc="http_status" title="{{ v(m, 'http_status') }}">{{ v(m, 'http_status') }}</td></tr>
+              <tr><th scope="row">Request ID</th><td class="mono" data-enc="request_id" title="{{ v(m, 'request_id') }}">{{ v(m, 'request_id') }}</td></tr>
+              <tr><th scope="row">Timestamp</th><td class="mono" data-enc="timestamp" title="{{ v(m, 'timestamp') }}">{{ v(m, 'timestamp') }}</td></tr>
+              <tr><th scope="row">Session ID</th><td class="mono" data-enc="session_id" title="{{ v(m, 'session_id') }}">{{ v(m, 'session_id') }}</td></tr>
+              <tr><th scope="row">Nonce (req, b64)</th><td class="mono" data-enc="request_nonce_b64" title="{{ v(m, 'request_nonce_b64') }}">{{ v(m, 'request_nonce_b64') }}</td></tr>
+              <tr><th scope="row">AAD</th><td class="mono" data-enc="request_aad" title="{{ v(m, 'request_aad') }}">{{ v(m, 'request_aad') }}</td></tr>
+              <tr><th scope="row">Ciphertext (b64)</th><td class="mono" data-enc="request_ciphertext_b64" title="{{ v(m, 'request_ciphertext_b64') }}">{{ v(m, 'request_ciphertext_b64') }}</td></tr>
+              <tr><th scope="row">Tag (b64)</th><td class="mono" data-enc="request_tag_b64" title="{{ v(m, 'request_tag_b64') }}">{{ v(m, 'request_tag_b64') }}</td></tr>
+              <tr><th scope="row">Ciphertext bytes</th><td class="mono" data-enc="ciphertext_bytes" title="{{ v(m, 'ciphertext_bytes') }}">{{ v(m, 'ciphertext_bytes', ' bytes') }}</td></tr>
+              <tr><th scope="row">Plaintext bytes</th><td class="mono" data-enc="plaintext_bytes" title="{{ v(m, 'plaintext_bytes') }}">{{ v(m, 'plaintext_bytes', ' bytes') }}</td></tr>
+              <tr><th scope="row">Nonce size</th><td class="mono" data-enc="nonce_bytes" title="{{ v(m, 'nonce_bytes') }}">{{ v(m, 'nonce_bytes', ' bytes') }}</td></tr>
+              <tr><th scope="row">Fingerprint verified</th><td class="mono" data-enc="pin_verified" title="{{ v(m, 'pin_verified') }}">{{ 'Yes' if m and m.pin_verified else ('No' if m else '—') }}</td></tr>
+              <tr class="kv-divider"><th colspan="2" scope="colgroup">Response</th></tr>
+              <tr><th scope="row">Status</th><td class="mono" data-enc="response_status" title="{{ v(m, 'response_status') }}">{{ v(m, 'response_status') }}</td></tr>
+              <tr><th scope="row">Nonce (res, b64)</th><td class="mono" data-enc="response_nonce_b64" title="{{ v(m, 'response_nonce_b64') }}">{{ v(m, 'response_nonce_b64') }}</td></tr>
+              <tr><th scope="row">Ciphertext (res, b64)</th><td class="mono" data-enc="response_ciphertext_b64" title="{{ v(m, 'response_ciphertext_b64') }}">{{ v(m, 'response_ciphertext_b64') }}</td></tr>
+              <tr><th scope="row">Tag (res, b64)</th><td class="mono" data-enc="response_tag_b64" title="{{ v(m, 'response_tag_b64') }}">{{ v(m, 'response_tag_b64') }}</td></tr>
+              <tr><th scope="row">Body bytes</th><td class="mono" data-enc="response_body_bytes" title="{{ v(m, 'response_body_bytes') }}">{{ v(m, 'response_body_bytes', ' bytes') }}</td></tr>
+              <tr><th scope="row">Plaintext bytes</th><td class="mono" data-enc="response_plaintext_bytes" title="{{ v(m, 'response_plaintext_bytes') }}">{{ v(m, 'response_plaintext_bytes', ' bytes') }}</td></tr>
+            </tbody>
+          </table>
+          <p class="enc-note" data-enc-note{% if m %} hidden{% endif %}>Send a request.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="data-note">Your message body is encrypted; IDs, timestamps and sizes stay visible. This local link is HTTP, not TLS.</p>
+</div>
+{% endblock %}
