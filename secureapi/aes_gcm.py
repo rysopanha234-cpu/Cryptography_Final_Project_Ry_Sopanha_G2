@@ -9,7 +9,6 @@ def generate_key() -> bytes:
 
 
 def derive_directional_keys(session_key: bytes) -> tuple[bytes, bytes]:
-    """Derive independent client-to-server and server-to-client AES keys."""
     if not isinstance(session_key, bytes) or len(session_key) != 32:
         raise ValueError("Session key must be exactly 32 bytes")
 
