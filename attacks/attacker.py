@@ -1,81 +1,12 @@
-import copy
-import time
-from dataclasses import dataclass
 
 import requests
 
-from secureapi.aes_gcm import generate_key
+from attacks.common import AttackResult, _detail, _result
+from attacks.scenarios.replay_attack import run as replay_attack
+from attacks.scenarios.tampering_attack import run as tampering_attack
+from attacks.scenarios.expired_timestamp_attack import run as expired_timestamp_attack
+from attacks.scenarios.wrong_key_attack import run as wrong_key_attack
 from secureapi.client import SecureClient
-from secureapi.protocol import b64d, b64e
-
-MESSAGE = "send $10 to Dara"
-
-
-@dataclass
-class AttackResult:
-    name: str
-    defense: str
-    status_code: int
-    detail: str
-    rejected: bool
-
-
-def _detail(response) -> str:
-    try:
-        return response.json().get("detail", "")
-    except ValueError:
-        return ""
-
-
-def _result(name, defense, response, expected_status, expected_detail) -> AttackResult:
-    detail = _detail(response)
-    rejected = response.status_code == expected_status and detail == expected_detail
-    return AttackResult(name, defense, response.status_code, detail, rejected)
-
-
-def replay_attack(client: SecureClient) -> AttackResult:
-    payload = client.build_request(MESSAGE)
-    client.send_request(payload).raise_for_status()
-    second = client.send_request(payload)
-    return _result("Replay attack", "Unique request ID", second, 409, "Replay detected")
-
-
-def tampering_attack(client: SecureClient) -> AttackResult:
-    payload = client.build_request(MESSAGE)
-    data = bytearray(b64d(payload["ciphertext"]))
-    data[0] ^= 1
-    payload["ciphertext"] = b64e(bytes(data))
-    response = client.send_request(payload)
-    return _result(
-        "Ciphertext tampering",
-        "AES-GCM authentication tag",
-        response,
-        400,
-        "Authentication failed",
-    )
-
-
-def expired_timestamp_attack(client: SecureClient) -> AttackResult:
-    payload = client.build_request(MESSAGE, timestamp=int(time.time()) - 120)
-    response = client.send_request(payload)
-    return _result(
-        "Expired timestamp", "Timestamp window", response, 400, "Request expired"
-    )
-
-
-def wrong_key_attack(client: SecureClient) -> AttackResult:
-    attacker = copy.copy(client)
-    attacker.aes_key = generate_key()
-    payload = attacker.build_request(MESSAGE)
-    response = client.send_request(payload)
-    return _result(
-        "Wrong key",
-        "AES-GCM authentication tag",
-        response,
-        400,
-        "Authentication failed",
-    )
-
 
 ALL_ATTACKS = [
     replay_attack,
