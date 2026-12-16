@@ -1,4 +1,5 @@
 import pytest
+import requests
 from fastapi.testclient import TestClient
 
 from secureapi.client import SecureClient
@@ -91,3 +92,29 @@ def test_client_without_a_pin_still_connects():
 def test_malformed_pin_fails_early():
     with pytest.raises(ValueError):
         make_client("not-a-fingerprint")
+
+
+class _FailingHandshakeHttp:
+
+    def __init__(self, real):
+        self.real = real
+
+    def get(self, *args, **kwargs):
+        return self.real.get(*args, **kwargs)
+
+    def post(self, *args, **kwargs):
+        raise requests.ConnectionError("handshake failed")
+
+
+def test_failed_handshake_leaves_no_verified_state():
+    client = SecureClient(
+        base_url="",
+        http=_FailingHandshakeHttp(TestClient(app)),
+        trusted_fingerprint=server_fingerprint(),
+    )
+    with pytest.raises(requests.ConnectionError):
+        client.connect()
+    assert client.pin_verified is False
+    assert client.session_id is None
+    assert client.aes_key is None
+    assert client.server_fingerprint is None
