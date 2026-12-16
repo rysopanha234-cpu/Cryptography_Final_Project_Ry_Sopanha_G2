@@ -4,6 +4,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from secureapi import server
 from secureapi.client import SecureClient
 from secureapi.ledger import START_BALANCE
 from secureapi.protocol import b64d, b64e
@@ -162,3 +163,33 @@ def test_replay_event_records_the_request_id():
     events = TestClient(app).get("/events").json()["events"]
     replay_event = next(e for e in events if e["event_type"] == "REPLAY_DETECTED")
     assert replay_event["request_id"] == payload["request_id"]
+
+
+def test_accepted_request_log_does_not_leak_plaintext():
+    TestClient(app).post("/debug/reset")
+    make_client().send("top secret")
+    events = TestClient(app).get("/events").json()["events"]
+    # The unauthenticated /events feed must never expose decrypted content.
+    assert not any("top secret" in event["detail"] for event in events)
+    accepted = next(e for e in events if e["event_type"] == "REQUEST_ACCEPTED")
+    assert "processed" in accepted["detail"]
+
+
+def test_expired_session_is_rejected():
+    TestClient(app).post("/debug/reset")
+    client = make_client()
+    payload = client.build_request("hello")
+    # Age the stored entry past the 30-minute TTL.
+    server.sessions[client.session_id]["created"] -= 3600
+    response = client.send_request(payload)
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Session expired"
+    # The expired entry is deleted, so the next attempt looks unknown.
+    assert client.session_id not in server.sessions
+
+def test_session_uses_separate_directional_keys():
+    client = make_client()
+    entry = server.sessions[client.session_id]
+    assert entry["request_key"] == client.request_key
+    assert entry["response_key"] == client.response_key
+    assert entry["request_key"] != entry["response_key"]

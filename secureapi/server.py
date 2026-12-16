@@ -1,12 +1,13 @@
 import json
 import secrets
+import time
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from secureapi.aes_gcm import decrypt, encrypt
+from secureapi.aes_gcm import decrypt, derive_directional_keys, encrypt
 from secureapi.event_log import EventLog
 from secureapi.ledger import Ledger
 from secureapi.protocol import b64d, b64e, request_aad, response_aad
@@ -33,12 +34,25 @@ def load_or_create_keys():
 
 
 private_key, public_key = load_or_create_keys()
-sessions: dict[str, bytes] = {}
+SESSION_TTL_SECONDS = 30 * 60
+sessions: dict[str, dict] = {}
 replay = ReplayProtector()
 ledger = Ledger()
 event_log = EventLog()
 
 app = FastAPI(title="SecureAPI")
+
+
+def _prune_sessions(now=None):
+    if now is None:
+        now = time.monotonic()
+    expired = [
+        session_id
+        for session_id, entry in list(sessions.items())
+        if now - entry["created"] > SESSION_TTL_SECONDS
+    ]
+    for session_id in expired:
+        del sessions[session_id]
 
 
 class HandshakeRequest(BaseModel):
@@ -77,7 +91,10 @@ def process_message(plaintext: bytes) -> bytes:
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "replay_window": {"max_age": replay.max_age, "max_future": replay.max_future},
+    }
 
 
 @app.get("/ledger")
@@ -109,23 +126,35 @@ def handshake(body: HandshakeRequest):
     if len(aes_key) != 32:
         event_log.record("HANDSHAKE", "REJECTED", "Invalid session key")
         raise HTTPException(status_code=400, detail="Invalid session key")
+    _prune_sessions()
     session_id = secrets.token_hex(8)
-    sessions[session_id] = aes_key
+    request_key, response_key = derive_directional_keys(aes_key)
+    sessions[session_id] = {
+        "request_key": request_key,
+        "response_key": response_key,
+        "created": time.monotonic(),
+    }
     event_log.record("HANDSHAKE", "OK", "Session established")
     return {"session_id": session_id}
 
 
 @app.post("/secure")
 def secure(body: SecureRequest):
-    aes_key = sessions.get(body.session_id)
-    if aes_key is None:
+    entry = sessions.get(body.session_id)
+    if entry is None:
         event_log.record("UNKNOWN_SESSION", "REJECTED", "Session not found", body.request_id)
         raise HTTPException(status_code=401, detail="Unknown session")
+    if time.monotonic() - entry["created"] > SESSION_TTL_SECONDS:
+        del sessions[body.session_id]
+        event_log.record("UNKNOWN_SESSION", "REJECTED", "Session expired", body.request_id)
+        raise HTTPException(status_code=401, detail="Session expired")
+    request_key = entry["request_key"]
+    response_key = entry["response_key"]
     try:
         nonce = b64d(body.nonce)
         ciphertext = b64d(body.ciphertext)
         aad = request_aad(body.session_id, body.request_id, body.timestamp)
-        plaintext = decrypt(aes_key, nonce, ciphertext, aad)
+        plaintext = decrypt(request_key, nonce, ciphertext, aad)
     except (InvalidTag, ValueError):
         event_log.record(
             "TAG_INVALID", "REJECTED", "AES-GCM authentication failed", body.request_id
@@ -144,9 +173,14 @@ def secure(body: SecureRequest):
         )
         raise HTTPException(status_code=409, detail="Replay detected")
     reply = process_message(plaintext)
-    event_log.record("REQUEST_ACCEPTED", "OK", plaintext.decode(errors="replace"), body.request_id)
+    event_log.record(
+        "REQUEST_ACCEPTED",
+        "OK",
+        f"Request decrypted and processed ({len(plaintext)} bytes)",
+        body.request_id,
+    )
     reply_nonce, reply_ciphertext = encrypt(
-        aes_key, reply, response_aad(body.session_id, body.request_id)
+        response_key, reply, response_aad(body.session_id, body.request_id)
     )
     return {"nonce": b64e(reply_nonce), "ciphertext": b64e(reply_ciphertext)}
 
@@ -158,9 +192,6 @@ def get_events():
 
 @app.post("/debug/reset")
 def debug_reset():
-    """Demo-only endpoint: resets the ledger and clears sessions/replay state
-    so the scenario runner can give repeatable results. A real deployment
-    would never expose an unauthenticated reset endpoint like this."""
     ledger.reset()
     sessions.clear()
     replay._seen.clear()
